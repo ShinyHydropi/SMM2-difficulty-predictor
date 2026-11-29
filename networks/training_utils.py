@@ -84,7 +84,7 @@ def evaluate_model(network, loader, device):
             preds = torch.cat((preds, prediction), dim=0)
             labs = torch.cat((labs, label), dim=0)
 
-    ss_res = torch.sum((labs - preds) ** 2)
-    ss_tot = torch.sum((labs - labs.mean()) ** 2)
-    r2 = 1 - ss_res / ss_tot
+        ss_res = torch.sum((labs - preds) ** 2)
+        ss_tot = torch.sum((labs - labs.mean()) ** 2)
+        r2 = 1 - ss_res / ss_tot
     return losses, r2.item()

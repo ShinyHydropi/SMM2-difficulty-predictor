@@ -1,17 +1,23 @@
-import networks.data_loader
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import torch
 import torch.nn as nn
-from torch.nn.utils.rnn import pack_padded_sequence
 import random
-from networks.training_utils import train_network
+import numpy as np
+import networks.data_loader
+from torch.nn.utils.rnn import pack_padded_sequence
+from networks.training_utils import train_network, evaluate_model
 
 if torch.cuda.is_available():
     gpu_index = torch.randint(0, torch.cuda.device_count(), (1,)).item()
     device = torch.device('cuda:{}'.format(gpu_index))
     print("PyTorch is using GPU {}!".format(device))
 else:
+    device = torch.device('cpu')
     print("PyTorch is NOT using GPU!")
-    quit()
 
 
 def fix_random_seed(seed_no=0):
@@ -98,11 +104,17 @@ class LevelGRU(nn.Module):
     def name():
         return "LevelGRU"
 
-for lr, epochs in [(1e-3, 100), (1e-4, 200)]:
-    fix_random_seed(444)
-
-    level_net = LevelGRU().to(device=device)
-    loader = networks.data_loader.loadGru("train")
+if __name__ == "__main__":
+    train = networks.data_loader.loadGru("train")
     valid = networks.data_loader.loadGru("val")
+    test = networks.data_loader.loadGru("test")
+    for lr, epochs in [(1e-3, 100), (1e-4, 200)]:
+        print(f"Learning rate: {lr}, Epochs: {epochs}")
+        fix_random_seed(444)
 
-    train_network(level_net, loader, valid, device, epochs = epochs, lr = lr)
+        level_net = LevelGRU().to(device=device)
+
+        train_network(level_net, train, valid, device, epochs = epochs, lr = lr)
+
+        losses, r2 = evaluate_model(level_net, test, device)
+        print(f"Mean testing loss: {np.mean(losses)}, Test R^2: {r2}")
