@@ -3,6 +3,7 @@
 Run from the repository root: python -m networks.cnn_pooling
 """
 import argparse
+import json
 import random
 import sys
 from pathlib import Path
@@ -62,15 +63,17 @@ class AreaBlock(nn.Module):
 
 
 class LevelCnnPooling(nn.Module):
-    def __init__(self, scalarInputs=data_loader.RAW_SCALAR_COUNT):
+    def __init__(self, scalarInputs=data_loader.RAW_SCALAR_COUNT, improved=False):
         super().__init__()
+        self.improved = improved
         self.overworld = AreaBlock()
         self.subworldHorizontal = AreaBlock()
         self.subworldVertical = AreaBlock()
         self.scalarBlock = nn.Sequential(nn.Linear(scalarInputs, 64), nn.ReLU())
-        self.fullyConnected = nn.Sequential(
-            nn.Linear(256, 128), nn.ReLU(), nn.Linear(128, 1), nn.Sigmoid()
-        )
+        layers = [nn.Linear(256, 128), nn.ReLU()]
+        if improved:
+            layers.append(nn.Dropout(0.1))
+        self.fullyConnected = nn.Sequential(*layers, nn.Linear(128, 1), nn.Sigmoid())
 
     def forward(self, x, device):
         scalars = x['scalars'].to(device)
@@ -89,12 +92,18 @@ class LevelCnnPooling(nn.Module):
             present = grid[:, 11].flatten(1).any(dim=1)
             features.append(branch(grid, sub_h * present, sub_w * present))
 
+        # Scale continuous metadata only; keep true dimensions untouched for masking.
+        if self.improved:
+            scalars = scalars.clone()
+            for index, scale in {11: 168, 12: 168, 16: 3, 33: 168, 34: 168, 38: 3,
+                                 142: 100, 148: 500, 149: 2,
+                                 150: 240, 151: 168, 152: 240, 153: 168}.items():
+                scalars[:, index] /= scale
         features.append(self.scalarBlock(scalars))
         return self.fullyConnected(torch.cat(features, dim=1)).reshape(-1)
 
-    @staticmethod
-    def name():
-        return 'LevelCnnPooling'
+    def name(self):
+        return 'LevelCnnPoolingImproved' if self.improved else 'LevelCnnPooling'
 
 
 def fixRandomSeed(seed=444):
@@ -107,6 +116,7 @@ def fixRandomSeed(seed=444):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--improved', action='store_true', help='Scale metadata, use dropout and decay learning rate')
     parser.add_argument('--epochs', type=int, default=25)
     parser.add_argument('--lr', type=float, default=1e-3)
     parser.add_argument('--batch-size', type=int, default=32)
@@ -121,12 +131,17 @@ def main():
     validation = data_loader.loadCnnPooling('val', **kwargs)
     test = data_loader.loadCnnPooling('test', **kwargs)
 
-    network = LevelCnnPooling().to(device)
-    train_network(network, train, validation, device, epochs=args.epochs, lr=args.lr)
+    network = LevelCnnPooling(improved=args.improved).to(device)
+    train_network(network, train, validation, device, epochs=args.epochs, lr=args.lr,
+                  scheduler=args.improved, weight_decay=1e-5 if args.improved else 0.0)
     checkpoint = f'{network.name()}_{args.epochs}_{args.lr}.pt'
     network.load_state_dict(torch.load(checkpoint, map_location=device))
-    losses, r2 = evaluate_model(network, test, device)
+    losses, r2, metrics = evaluate_model(network, test, device, return_metrics=True)
     print(f'Mean testing loss: {np.mean(losses)}, Test R^2: {r2}')
+    print(f'Test MAE: {metrics["mae"]:.4f}, RMSE: {metrics["rmse"]:.4f}, within 5pp: {metrics["within_5pp"]:.1%}')
+    print(f'Test BCE (sample weighted): {metrics["bce"]:.4f}, ideal BCE: {metrics["ideal_bce"]:.4f}')
+    with open(checkpoint.replace(".pt", "_test.json"), "w") as file:
+        json.dump(metrics, file, indent=4)
 
 
 if __name__ == '__main__':
