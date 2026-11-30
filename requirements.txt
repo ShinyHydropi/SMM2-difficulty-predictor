@@ -21,7 +21,8 @@ idna==3.20
 kaitaistruct==0.11
 multidict==7.1.0
 multiprocess==0.70.19
-numpy==2.2.6
+numpy==2.2.6; python_version < "3.11"
+numpy==2.3.5; python_version >= "3.11"
 packaging==26.3
 pandas==2.3.3
 propcache==0.5.4

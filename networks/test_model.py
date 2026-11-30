@@ -8,9 +8,10 @@ import networks.data_loader
 from networks.gru import LevelGRU
 from networks.training_utils import evaluate_model
 
-device = torch.device("cuda:0")
+# device = torch.device("cuda:0")
+device = torch.device("cpu")
 net = LevelGRU().to(device)
-path = Path(__file__).resolve().parent.parent / "gru_results" / "LevelGRU_200_0.0001.pt"
+path = Path(__file__).resolve().parent.parent / "results_gru" / "LevelGRU_200_0.0001.pt"
 net.load_state_dict(torch.load(path, map_location=device))
 net.eval()
 
