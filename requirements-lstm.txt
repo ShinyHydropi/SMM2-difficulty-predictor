@@ -6,3 +6,4 @@ numpy==2.2.6
 pyarrow==26.0.1
 kaitaistruct==0.11
 matplotlib==3.11.2
+tqdm==4.70.1
