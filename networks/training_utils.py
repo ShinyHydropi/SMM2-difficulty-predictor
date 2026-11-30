@@ -68,6 +68,7 @@ def train_network(network, loader, validation, device, epochs=60, lr=1e-3):
 
 
 def evaluate_model(network, loader, device):
+    network.eval()
     losses = []
     loss_function = nn.BCELoss()
     preds = torch.tensor([], device=device)
@@ -87,4 +88,5 @@ def evaluate_model(network, loader, device):
         ss_res = torch.sum((labs - preds) ** 2)
         ss_tot = torch.sum((labs - labs.mean()) ** 2)
         r2 = 1 - ss_res / ss_tot
+    network.train()
     return losses, r2.item()

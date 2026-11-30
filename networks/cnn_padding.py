@@ -186,5 +186,6 @@ if (__name__ == "__main__"):
         network = LevelCnnPadding().to(device=device)
         train_network(network, train, validation, device, epochs=epochs, lr=learningRate)
 
+        network.load_state_dict(torch.load(f"{network.name()}_{epochs}_{learningRate}.pt"))  # Epoch with the lowest validation loss
         losses, r2 = evaluate_model(network, test, device)
         print(f"Mean testing loss: {np.mean(losses)}, Test R^2: {r2}")
