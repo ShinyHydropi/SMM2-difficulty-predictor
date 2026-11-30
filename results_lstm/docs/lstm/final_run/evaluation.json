@@ -1,0 +1,60 @@
+{
+  "checkpoint": "LevelLSTM_25_0.001.pt",
+  "checkpoint_sha256": "2c81344e04a13236fefe000c07f8758ce2495e4bb82f18608155cf3e1633553f",
+  "selection": "minimum shared batch-average validation BCE; no test-based selection",
+  "selected_epoch_one_based": 9,
+  "selected_validation_bce_shared": 0.3326408465703328,
+  "device": "mps",
+  "batch_size": 32,
+  "torch_version": "2.8.0",
+  "parameters": 453121,
+  "cache_version": 3,
+  "training_levels": 6489,
+  "training_mean_clear_rate": 0.11364697216911517,
+  "metric_units": "clear-rate fractions, not percentages; metrics averaged per level",
+  "val": {
+    "source_rows": 914,
+    "evaluated_levels": 833,
+    "skipped_rows": 81,
+    "model": {
+      "bce": 0.3300787058671723,
+      "mae": 0.10147113077799368,
+      "rmse": 0.16972120160158705,
+      "r2": 0.32421901925542207
+    },
+    "training_mean_baseline": {
+      "bce": 0.3847005030017578,
+      "mae": 0.13295952334865213,
+      "rmse": 0.20699642490283307,
+      "r2": -0.005216152383472394
+    }
+  },
+  "test": {
+    "source_rows": 868,
+    "evaluated_levels": 799,
+    "skipped_rows": 69,
+    "model": {
+      "bce": 0.29121366741714205,
+      "mae": 0.08745872416374424,
+      "rmse": 0.1416355199234501,
+      "r2": 0.4350965269017648
+    },
+    "training_mean_baseline": {
+      "bce": 0.35098952723461535,
+      "mae": 0.12492921763744867,
+      "rmse": 0.1884511698849309,
+      "r2": -6.345732187318376e-05
+    }
+  },
+  "source_sha256": {
+    "networks/lstm.py": "6adcbb30842ec7de85db887feafe0d2a4ce632c1b1de5c7a1b566abd72425367",
+    "networks/evaluate_lstm.py": "add20389e09921082e0d282fd93d6214b6eecebd27f6ebd3e4b2fe4ca0d57607",
+    "networks/data_loader.py": "42cb91487febb1543c7139b2bf7d113873a55ee965aa91e24109b81f5afb778e",
+    "networks/training_utils.py": "c4ce47bc0ae50dd5f200d7c3fc02781823429205ec1139b38afd694234faf17e",
+    "data_processing/encoding.py": "3119f804634e19271d408c861eced3cd46146dc92e4ec1036cd5fb1ea147f053",
+    "level.py": "56729a9082fc50e14c45debb18e376d32d2e93875ff5b7f8790e59369b78cb45",
+    "data_processing/mm2_subset/train.parquet": "c9e1ca4224488c640e736c35792618c91e708109c9a5cdb8c7bf0ad82afbe701",
+    "data_processing/mm2_subset/val.parquet": "145c39851212e33753f26b8438917765aaa6e605638b0a6a8c6b84fd8e52930f",
+    "data_processing/mm2_subset/test.parquet": "4274450c212325dddc4859792f1e1a083786b52d5414a5790245d7684a5162aa"
+  }
+}

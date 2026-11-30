@@ -1,0 +1,97 @@
+<mxfile host="app.diagrams.net" scale="2" border="0" type="device">
+  <diagram id="ishmum-lstm" name="Implemented LSTM architecture">
+    <mxGraphModel dx="1434" dy="915" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="760" background="#ffffff" math="0" shadow="0" adaptiveColors="none">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontColor=#17212b;fontSize=26;" value="&lt;b&gt;Implemented LSTM Architecture - Ishmum&lt;/b&gt;" vertex="1">
+          <mxGeometry height="45" width="1150" x="40" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontColor=#17212b;fontSize=18;" value="Predicting Mario Maker 2 clear rate from level geometry and scalar features" vertex="1">
+          <mxGeometry height="30" width="1150" x="40" y="75" as="geometry" />
+        </mxCell>
+        <mxCell id="o" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ff8a18;strokeColor=#d06c0d;fontColor=#17212b;fontSize=18;spacing=5;" value="OVERWORLD&lt;br&gt;12 x 27 x 240" vertex="1">
+          <mxGeometry height="80" width="140" x="40" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="olstm" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#687d8b;strokeColor=#435563;fontColor=#ffffff;fontSize=18;spacing=5;" value="LSTM 1&lt;br&gt;Read columns&lt;br&gt;64 hidden units" vertex="1">
+          <mxGeometry height="80" width="140" x="260" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="h" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ff8a18;strokeColor=#d06c0d;fontColor=#17212b;fontSize=18;spacing=5;" value="HORIZONTAL SUBWORLD&lt;br&gt;12 x 27 x 240" vertex="1">
+          <mxGeometry height="80" width="140" x="40" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="hlstm" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#687d8b;strokeColor=#435563;fontColor=#ffffff;fontSize=18;spacing=5;" value="LSTM 2&lt;br&gt;Read columns&lt;br&gt;64 hidden units" vertex="1">
+          <mxGeometry height="80" width="140" x="260" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="v" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ff8a18;strokeColor=#d06c0d;fontColor=#17212b;fontSize=18;spacing=5;" value="VERTICAL SUBWORLD&lt;br&gt;12 x 168 x 48" vertex="1">
+          <mxGeometry height="80" width="140" x="40" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="vlstm" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#687d8b;strokeColor=#435563;fontColor=#ffffff;fontSize=18;spacing=5;" value="LSTM 3&lt;br&gt;Read rows&lt;br&gt;64 hidden units" vertex="1">
+          <mxGeometry height="80" width="140" x="260" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="meta" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ff8a18;strokeColor=#d06c0d;fontColor=#17212b;fontSize=18;spacing=5;" value="SCALARS&lt;br&gt;150 settings&lt;br&gt;+ 4 sizes = 154" vertex="1">
+          <mxGeometry height="80" width="140" x="40" y="520" as="geometry" />
+        </mxCell>
+        <mxCell id="fc" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#687d8b;strokeColor=#435563;fontColor=#ffffff;fontSize=18;spacing=5;" value="Fully connected&lt;br&gt;346 to 256&lt;br&gt;ReLU" vertex="1">
+          <mxGeometry height="80" width="140" x="550" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="concat" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#435563;strokeWidth=2;fontColor=#17212b;fontSize=17;horizontal=0;" value="Concatenate (64 + 64 + 64 + 154 = 346)" vertex="1">
+          <mxGeometry height="440" width="44" x="450" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="outlayer" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#687d8b;strokeColor=#435563;fontColor=#ffffff;fontSize=18;spacing=5;" value="Fully connected&lt;br&gt;256 to 1" vertex="1">
+          <mxGeometry height="80" width="140" x="730" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="sig" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#9275ad;strokeColor=#73588d;fontColor=#ffffff;fontSize=18;spacing=5;" value="Sigmoid" vertex="1">
+          <mxGeometry height="80" width="100" x="910" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="output" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ff8a18;strokeColor=#d06c0d;fontColor=#17212b;fontSize=18;spacing=5;" value="CLEAR RATE&lt;br&gt;0 to 1" vertex="1">
+          <mxGeometry height="80" width="140" x="1050" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="o" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;" target="olstm" value="324/step">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="olstm" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;exitX=1;exitY=0.5;entryX=0;entryY=0.090909;" target="concat" value="64">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="h" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;" target="hlstm" value="324/step">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="hlstm" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;exitX=1;exitY=0.5;entryX=0;entryY=0.363636;" target="concat" value="64">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="v" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;" target="vlstm" value="576/step">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="vlstm" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;exitX=1;exitY=0.5;entryX=0;entryY=0.636364;" target="concat" value="64">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="meta" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;exitX=1;exitY=0.5;entryX=0;entryY=0.909091;" target="concat" value="154">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="concat" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=16;fontColor=#17212b;exitX=1;exitY=0.363636;entryX=0;entryY=0.5;" target="fc" value="346">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="fc" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" target="outlayer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="outlayer" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" target="sig">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="sig" style="endArrow=block;endFill=1;strokeColor=#435563;strokeWidth=2;labelBackgroundColor=default;defaultLabelBackgroundColor=gap;edgeStyle=orthogonalEdgeStyle;rounded=0;libavoidRouting=1;orthogonalLoop=1;jettySize=auto;html=1;" target="output">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sequenceNote" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontColor=#17212b;fontSize=17;" value="&lt;b&gt;Reading the grid:&lt;/b&gt;&lt;br&gt;Horizontal: one column per step (12 x 27 = 324 features).&lt;br&gt;Vertical: one row per step (12 x 48 = 576 features)." vertex="1">
+          <mxGeometry height="85" width="640" x="550" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="subNote" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontColor=#17212b;fontSize=17;" value="Only one subworld orientation is used per level.&lt;br&gt;Unused or missing subworld outputs are set to zero.&lt;br&gt;Packed sequences exclude padded steps." vertex="1">
+          <mxGeometry height="85" width="640" x="550" y="510" as="geometry" />
+        </mxCell>
+        <mxCell id="key" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontColor=#17212b;fontSize=14;" value="&lt;b&gt;Key:&lt;/b&gt; Orange = inputs/output | Gray = LSTM/fully connected layers | White = concatenation | Purple = sigmoid" vertex="1">
+          <mxGeometry height="50" width="640" x="550" y="610" as="geometry" />
+        </mxCell>
+        <mxCell id="footnote" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontColor=#17212b;fontSize=15;" value="Implemented and trained. Maximum grids shown: channels x height x width. Inputs: 150 settings + 4 true sizes. Parameters: 453,121." vertex="1">
+          <mxGeometry height="50" width="1150" x="40" y="670" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

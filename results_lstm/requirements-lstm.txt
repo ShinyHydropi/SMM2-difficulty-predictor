@@ -1,0 +1,8 @@
+# Minimal environment for the committed data, LSTM, and shared training helpers.
+# Keep this separate from the team's broader dataset-download requirements.
+# Validated with Python 3.12.14 in .venv.
+torch==2.8.0
+numpy==2.2.6
+pyarrow==26.0.1
+kaitaistruct==0.11
+matplotlib==3.11.2
