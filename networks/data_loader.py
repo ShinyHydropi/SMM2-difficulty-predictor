@@ -30,6 +30,7 @@ import numpy as np
 import pyarrow.parquet as pq
 import torch
 from torch.utils.data import DataLoader, Dataset, Sampler
+from tqdm import tqdm
 
 # Project
 from data_processing.encoding import NUM_CHANNELS, PADDED_HEIGHT, PADDED_WIDTH, levelToInput, parse
@@ -236,24 +237,25 @@ def buildCache(dataDir, split, padded):
     print(f"Encoding {split} ({cacheName}), {parquetFile.metadata.num_rows} levels (one time only)", flush=True)
 
     with open(cacheDir / GRIDS_FILE, "wb") as gridsFile:
-        for batch in parquetFile.iter_batches(batch_size=READ_BATCH, columns=["clears", "attempts", "level_data"]):
-            for row in batch.to_pylist():
-                try:
-                    grids, scalarVector = encodeRow(row, padded)
-                except ValueError:  # Unknown clear condition or object ID
-                    skipped += 1
-                    continue
+        batches = parquetFile.iter_batches(batch_size=READ_BATCH, columns=["clears", "attempts", "level_data"])
+        rows = (row for batch in batches for row in batch.to_pylist())
+        for row in tqdm(rows, total=parquetFile.metadata.num_rows, desc=f"Encoding {split} ({cacheName})", unit="level"):
+            try:
+                grids, scalarVector = encodeRow(row, padded)
+            except ValueError:  # Unknown clear condition or object ID
+                skipped += 1
+                continue
 
-                offsets.append(position)
-                levelShapes = []
-                for key in GRID_KEYS:
-                    levelShapes.append(grids[key].shape)
-                    gridsFile.write(grids[key].tobytes())
-                    position += grids[key].size
-                shapes.append(levelShapes)
+            offsets.append(position)
+            levelShapes = []
+            for key in GRID_KEYS:
+                levelShapes.append(grids[key].shape)
+                gridsFile.write(grids[key].tobytes())
+                position += grids[key].size
+            shapes.append(levelShapes)
 
-                scalars.append(scalarVector)
-                labels.append(row["clears"] / row["attempts"])
+            scalars.append(scalarVector)
+            labels.append(row["clears"] / row["attempts"])
 
     np.savez(
         cacheDir / INDEX_FILE,
