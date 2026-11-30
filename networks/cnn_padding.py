@@ -32,16 +32,19 @@ from networks.training_utils import train_network, evaluate_model
 # Device
 # ---------------------------------
 
-chooseRandomGpu = True
-if (torch.cuda.is_available()):
-    gpuIndex = 0
-    if (chooseRandomGpu):
-        gpuIndex = torch.randint(0, torch.cuda.device_count(), (1,)).item()
-    device = torch.device("cuda:{}".format(gpuIndex))
-    print("PyTorch is using GPU {}!".format(device))
-else:
-    device = torch.device("cpu")
-    print("PyTorch is NOT using GPU!")
+def chooseDevice():
+    """Select and report the training device in the main process only."""
+    chooseRandomGpu = True
+    if (torch.cuda.is_available()):
+        gpuIndex = 0
+        if (chooseRandomGpu):
+            gpuIndex = torch.randint(0, torch.cuda.device_count(), (1,)).item()
+        device = torch.device("cuda:{}".format(gpuIndex))
+        print("PyTorch is using GPU {}!".format(device))
+    else:
+        device = torch.device("cpu")
+        print("PyTorch is NOT using GPU!")
+    return device
 
 
 
@@ -175,6 +178,7 @@ class LevelCnnPadding(nn.Module):
 # ---------------------------------
 
 if (__name__ == "__main__"):
+    device = chooseDevice()
     train = networks.data_loader.loadCnnPadding("train")
     validation = networks.data_loader.loadCnnPadding("val")
     test = networks.data_loader.loadCnnPadding("test")

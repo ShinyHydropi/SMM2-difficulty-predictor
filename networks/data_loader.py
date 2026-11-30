@@ -25,6 +25,9 @@ Each batch is a dict
 
 # Libraries
 import math
+import os
+from concurrent.futures import ProcessPoolExecutor
+from itertools import repeat
 from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
@@ -48,6 +51,7 @@ SPLITS = ("train", "val", "test")
 GRIDS_FILE = "grids.bin"
 INDEX_FILE = "index.npz"  # Written last, so its existence marks a finished cache
 READ_BATCH = 256  # Parquet rows read at a time while building a cache
+ENCODE_WORKERS = min(4, os.cpu_count() or 1)  # Parse independent levels on several CPU cores
 
 # Grids
 GRID_KEYS = ("overworld", "subworldHorizontal", "subworldVertical")
@@ -148,6 +152,14 @@ def encodeRow(row, padded):
     return grids, np.concatenate(parts)
 
 
+def encodeRowOrSkip(row, padded):
+    """Encode one row in a worker, preserving the cache builder's skip behavior."""
+    try:
+        return encodeRow(row, padded)
+    except ValueError:  # Unknown clear condition or object ID
+        return None
+
+
 
 
 # ---------------------------------
@@ -236,26 +248,29 @@ def buildCache(dataDir, split, padded):
     parquetFile = pq.ParquetFile(dataDir / f"{split}.parquet")
     print(f"Encoding {split} ({cacheName}), {parquetFile.metadata.num_rows} levels (one time only)", flush=True)
 
-    with open(cacheDir / GRIDS_FILE, "wb") as gridsFile:
+    with ProcessPoolExecutor(max_workers=ENCODE_WORKERS) as executor, open(cacheDir / GRIDS_FILE, "wb") as gridsFile:
         batches = parquetFile.iter_batches(batch_size=READ_BATCH, columns=["clears", "attempts", "level_data"])
-        rows = (row for batch in batches for row in batch.to_pylist())
-        for row in tqdm(rows, total=parquetFile.metadata.num_rows, desc=f"Encoding {split} ({cacheName})", unit="level"):
-            try:
-                grids, scalarVector = encodeRow(row, padded)
-            except ValueError:  # Unknown clear condition or object ID
-                skipped += 1
-                continue
+        with tqdm(total=parquetFile.metadata.num_rows, desc=f"Encoding {split} ({cacheName})", unit="level") as progress:
+            for batch in batches:
+                rows = batch.to_pylist()
+                encodedRows = executor.map(encodeRowOrSkip, rows, repeat(padded), chunksize=4)
+                for row, encoded in zip(rows, encodedRows):
+                    progress.update(1)
+                    if (encoded is None):
+                        skipped += 1
+                        continue
 
-            offsets.append(position)
-            levelShapes = []
-            for key in GRID_KEYS:
-                levelShapes.append(grids[key].shape)
-                gridsFile.write(grids[key].tobytes())
-                position += grids[key].size
-            shapes.append(levelShapes)
+                    grids, scalarVector = encoded
+                    offsets.append(position)
+                    levelShapes = []
+                    for key in GRID_KEYS:
+                        levelShapes.append(grids[key].shape)
+                        gridsFile.write(grids[key].tobytes())
+                        position += grids[key].size
+                    shapes.append(levelShapes)
 
-            scalars.append(scalarVector)
-            labels.append(row["clears"] / row["attempts"])
+                    scalars.append(scalarVector)
+                    labels.append(row["clears"] / row["attempts"])
 
     np.savez(
         cacheDir / INDEX_FILE,
