@@ -68,7 +68,7 @@ def train_network(network, loader, validation, device, epochs=60, lr=1e-3,
         plt.figure(figsize=(8, 5))
         for values, label in curves:
             plt.plot(steps, values, label=label)
-        plt.axvline(best_epoch + 1, linestyle='--', label='Best validation loss')
+        plt.axvline(best_epoch + 1, linestyle='--', label=f'Best validation epoch ({best_epoch + 1})')
         plt.xlabel('Epoch')
         plt.ylabel(ylabel)
         plt.title(f'{network.name()} - {ylabel}')
@@ -77,12 +77,13 @@ def train_network(network, loader, validation, device, epochs=60, lr=1e-3,
         plt.tight_layout()
         plt.savefig(prefix + suffix + '.png', dpi=300)
         plt.close()
-    results = {'best epoch': best_epoch, 'best validation loss': best_val_loss,
+    results = {'best epoch': best_epoch, 'best epoch (1-indexed)': best_epoch + 1, 'best validation loss': best_val_loss,
                'best validation R^2': r2_scores[best_epoch], 'final train loss': train_loss_history[-1],
                'final validation loss': val_loss_history[-1], 'final validation R^2': r2_scores[-1],
                'train_loss_history': train_loss_history, 'val_loss_history': val_loss_history,
                'r2_scores': r2_scores, 'validation_metrics': metrics_history}
     with open(prefix + '.json', 'w', encoding='utf-8') as file:
         json.dump(results, file, indent=4)
-    print(f'Best checkpoint: {prefix}.pt; plots: {prefix}.png, {prefix}_r2.png, {prefix}_mae.png')
+    print(f'Best epoch: {best_epoch + 1}/{epochs} | Val Loss: {best_val_loss:.4f} | R²: {r2_scores[best_epoch]:.4f}')
+    print(f'Saved weights: {prefix}.pt')
     return train_loss_history, val_loss_history, r2_scores
