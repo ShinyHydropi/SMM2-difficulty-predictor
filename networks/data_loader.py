@@ -1,6 +1,7 @@
 """
 Network data loaders
-    - One loader function per network, all reading the train/val/test Parquet files from build_subset.py
+    - Feeds the encoded levels to every network in batches (one load function per network)
+    - Reads the train/val/test Parquet files from data_processing/build_subset.py
     - Each split is encoded once (encoding.levelToInput) and cached on disk, then streamed from the cache with np.memmap
     - The cache is rebuilt when it's missing, older than its Parquet file, or from an older CACHE_VERSION
     - Padded CNN gets every area padded to the max size, the other three get each level at its own size
@@ -18,14 +19,20 @@ Each batch is a dict
     - label: Clear rate (batch,)
 """
 
+# ---------------------------------
 # Imports
+# ---------------------------------
+
+# Libraries
 import math
 from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 import torch
 from torch.utils.data import DataLoader, Dataset, Sampler
-from data_processing.encoding import NUM_CH, PADDED_HEIGHT, PADDED_WIDTH, levelToInput, parse
+
+# Project
+from data_processing.encoding import NUM_CHANNELS, PADDED_HEIGHT, PADDED_WIDTH, levelToInput, parse
 
 
 
@@ -52,10 +59,16 @@ SCALAR_PARTS = (
     ("subworldTheme", 10), ("subworldNight", 1), ("subworldLiquid", 6), ("subworldAutoscroll", 5),
     ("clearCondition", 99), ("gamestyle", 5), ("timer", 1), ("autoscrollSpeed", 1)
 )
-BASE_SCALAR_COUNT = sum(size for _, size in SCALAR_PARTS)  # 150, all the padded CNN gets
-SIZE_NAMES = ("overworldWidth", "overworldHeight", "subworldWidth", "subworldHeight")  # Tiles, raw networks only
-SIZE_COLUMNS = {name: BASE_SCALAR_COUNT + offset for offset, name in enumerate(SIZE_NAMES)}  # Ex. scalars[:, SIZE_COLUMNS["overworldWidth"]]
-RAW_SCALAR_COUNT = BASE_SCALAR_COUNT + len(SIZE_NAMES)  # 154
+BASE_SCALAR_COUNT = 150  # Sum of the SCALAR_PARTS sizes (all the padded CNN gets)
+
+# Column of each true size in tiles, raw networks only (ex. scalars[:, SIZE_COLUMNS["overworldWidth"]])
+SIZE_COLUMNS = {
+    "overworldWidth": BASE_SCALAR_COUNT,
+    "overworldHeight": BASE_SCALAR_COUNT + 1,
+    "subworldWidth": BASE_SCALAR_COUNT + 2,
+    "subworldHeight": BASE_SCALAR_COUNT + 3
+}
+RAW_SCALAR_COUNT = BASE_SCALAR_COUNT + 4  # 154
 
 # Cache
 CACHE_VERSION = 3  # Bump whenever the encoding or scalar layout changes (older caches rebuild on next load)
@@ -77,12 +90,17 @@ def emptyGrids(padded):
     Args:
         padded: True for the padded CNN's full size, False for one zero step along the sequence axis
     """
-    width = PADDED_WIDTH if padded else 1
-    height = PADDED_HEIGHT if padded else 1
-    return {
-        "subworldHorizontal": np.zeros((NUM_CH, HORIZONTAL_HEIGHT, width), dtype=np.float16),
-        "subworldVertical": np.zeros((NUM_CH, height, VERTICAL_WIDTH), dtype=np.float16)
-    }
+    if (padded):
+        width = PADDED_WIDTH
+        height = PADDED_HEIGHT
+    else:
+        width = 1
+        height = 1
+
+    empty = {}
+    empty["subworldHorizontal"] = np.zeros((NUM_CHANNELS, HORIZONTAL_HEIGHT, width), dtype=np.float16)
+    empty["subworldVertical"] = np.zeros((NUM_CHANNELS, height, VERTICAL_WIDTH), dtype=np.float16)
+    return empty
 
 
 
@@ -106,10 +124,11 @@ def encodeRow(row, padded):
     encoded = levelToInput(parse(row), pad=padded)
     empty = emptyGrids(padded)
 
-    grids = {"overworld": np.asarray(encoded["overworld"], dtype=np.float16)}
+    grids = {}
+    grids["overworld"] = np.asarray(encoded["overworld"], dtype=np.float16)
     for key in ("subworldHorizontal", "subworldVertical"):
         grid = encoded[key]
-        if grid is None or 0 in grid.shape:  # No subworld, or one with no area
+        if (grid is None or 0 in grid.shape):  # No subworld, or one with no area
             grids[key] = empty[key]
         else:
             grids[key] = np.asarray(grid, dtype=np.float16)
@@ -117,9 +136,12 @@ def encodeRow(row, padded):
     parts = []
     for key, size in SCALAR_PARTS:
         value = encoded[key]
-        parts.append(np.zeros(size, dtype=np.float32) if value is None else np.asarray(value, dtype=np.float32))
+        if (value is None):  # Unused subworld
+            parts.append(np.zeros(size, dtype=np.float32))
+        else:
+            parts.append(np.asarray(value, dtype=np.float32))
 
-    if not padded:
+    if (not padded):
         parts.append(np.array(levelSizes(encoded), dtype=np.float32))
 
     return grids, np.concatenate(parts)
@@ -146,8 +168,9 @@ def levelSizes(encoded):
 
     for key in ("subworldHorizontal", "subworldVertical"):
         grid = encoded[key]
-        if grid is not None and 0 not in grid.shape:
-            sizes[2], sizes[3] = grid.shape[2], grid.shape[1]
+        if (grid is not None and 0 not in grid.shape):
+            sizes[2] = grid.shape[2]
+            sizes[3] = grid.shape[1]
 
     return sizes
 
@@ -167,7 +190,10 @@ def getCacheDir(dataDir, split, padded):
         split: "train", "val", or "test"
         padded: True for the padded CNN's cache, False for the variable-length one
     """
-    return dataDir / "cache" / f"{split}_{'padded' if padded else 'raw'}"
+    if (padded):
+        return dataDir / "cache" / f"{split}_padded"
+
+    return dataDir / "cache" / f"{split}_raw"
 
 
 
@@ -192,27 +218,39 @@ def buildCache(dataDir, split, padded):
     cacheDir.mkdir(parents=True, exist_ok=True)
     (cacheDir / INDEX_FILE).unlink(missing_ok=True)  # A half-built cache must not look finished
 
-    offsets, shapes, scalars, labels = [], [], [], []
-    position, skipped = 0, 0  # Position counts float16 values written so far
-    scalarCount = BASE_SCALAR_COUNT if padded else RAW_SCALAR_COUNT
+    if (padded):
+        scalarCount = BASE_SCALAR_COUNT
+        cacheName = "padded"
+    else:
+        scalarCount = RAW_SCALAR_COUNT
+        cacheName = "raw"
+
+    offsets = []
+    shapes = []
+    scalars = []
+    labels = []
+    position = 0  # Float16 values written so far
+    skipped = 0
 
     parquetFile = pq.ParquetFile(dataDir / f"{split}.parquet")
-    print(f"Encoding {split} ({'padded' if padded else 'raw'}), {parquetFile.metadata.num_rows} levels (one time only)", flush=True)
+    print(f"Encoding {split} ({cacheName}), {parquetFile.metadata.num_rows} levels (one time only)", flush=True)
 
     with open(cacheDir / GRIDS_FILE, "wb") as gridsFile:
         for batch in parquetFile.iter_batches(batch_size=READ_BATCH, columns=["clears", "attempts", "level_data"]):
             for row in batch.to_pylist():
                 try:
                     grids, scalarVector = encodeRow(row, padded)
-                except ValueError:  # Unknown clear condition (UnknownObjectError is a ValueError too)
+                except ValueError:  # Unknown clear condition or object ID
                     skipped += 1
                     continue
 
                 offsets.append(position)
-                shapes.append([grids[key].shape for key in GRID_KEYS])
+                levelShapes = []
                 for key in GRID_KEYS:
+                    levelShapes.append(grids[key].shape)
                     gridsFile.write(grids[key].tobytes())
                     position += grids[key].size
+                shapes.append(levelShapes)
 
                 scalars.append(scalarVector)
                 labels.append(row["clears"] / row["attempts"])
@@ -249,18 +287,18 @@ def ensureCache(dataDir, split, padded):
         ValueError: If split isn't train, val, or test
         FileNotFoundError: If the split's Parquet file doesn't exist
     """
-    if split not in SPLITS:
-        raise ValueError(f"split must be one of {SPLITS}, got {split!r}")
+    if (split not in SPLITS):
+        raise ValueError(f"split must be one of {SPLITS}, got '{split}'")
 
     parquetPath = dataDir / f"{split}.parquet"
-    if not parquetPath.exists():
+    if (not parquetPath.exists()):
         raise FileNotFoundError(f"{parquetPath} not found (run data_processing/build_subset.py first)")
 
     cacheDir = getCacheDir(dataDir, split, padded)
     indexPath = cacheDir / INDEX_FILE
-    if indexPath.exists() and indexPath.stat().st_mtime >= parquetPath.stat().st_mtime:
+    if (indexPath.exists() and indexPath.stat().st_mtime >= parquetPath.stat().st_mtime):
         with np.load(indexPath) as index:
-            if "version" in index and int(index["version"]) == CACHE_VERSION:
+            if ("version" in index and int(index["version"]) == CACHE_VERSION):
                 return cacheDir
 
     return buildCache(dataDir, split, padded)
@@ -289,7 +327,7 @@ class LevelDataset(Dataset):
         return len(self.offsets)
 
     def __getitem__(self, index):
-        if self.grids is None:
+        if (self.grids is None):
             self.grids = np.memmap(self.gridsPath, dtype=np.float16, mode="r")
 
         item = {}
@@ -319,9 +357,13 @@ def padToLongest(grids):
     Args:
         grids: List of (channels, height, width) tensors
     """
-    height = max(grid.shape[1] for grid in grids)
-    width = max(grid.shape[2] for grid in grids)
-    batch = torch.zeros((len(grids), NUM_CH, height, width), dtype=torch.float32)
+    height = 0
+    width = 0
+    for grid in grids:
+        height = max(height, grid.shape[1])
+        width = max(width, grid.shape[2])
+
+    batch = torch.zeros((len(grids), NUM_CHANNELS, height, width), dtype=torch.float32)
     for index, grid in enumerate(grids):
         batch[index, :, :grid.shape[1], :grid.shape[2]] = grid
 
@@ -341,9 +383,20 @@ def collate(items):
     Args:
         items: List of LevelDataset items
     """
-    batch = {key: padToLongest([item[key] for item in items]) for key in GRID_KEYS}
-    batch["scalars"] = torch.stack([item["scalars"] for item in items])
-    batch["label"] = torch.stack([item["label"] for item in items])
+    batch = {}
+    for key in GRID_KEYS:
+        grids = []
+        for item in items:
+            grids.append(item[key])
+        batch[key] = padToLongest(grids)
+
+    scalars = []
+    labels = []
+    for item in items:
+        scalars.append(item["scalars"])
+        labels.append(item["label"])
+    batch["scalars"] = torch.stack(scalars)
+    batch["label"] = torch.stack(labels)
 
     return batch
 
@@ -372,22 +425,27 @@ class BucketBatchSampler(Sampler):
         return math.ceil(len(self.lengths) / self.batchSize)
 
     def __iter__(self):
-        rng = np.random.default_rng(self.seed + self.epoch)
+        randomGenerator = np.random.default_rng(self.seed + self.epoch)
         self.epoch += 1
 
-        indices = rng.permutation(len(self.lengths)) if self.shuffle else np.arange(len(self.lengths))
+        if (self.shuffle):
+            indices = randomGenerator.permutation(len(self.lengths))
+        else:
+            indices = np.arange(len(self.lengths))
         poolSize = self.batchSize * BUCKET_POOL
 
         batches = []
         for start in range(0, len(indices), poolSize):
             pool = indices[start:start + poolSize]
-            pool = pool[np.argsort(self.lengths[pool], kind="stable")]
-            batches += [pool[first:first + self.batchSize].tolist() for first in range(0, len(pool), self.batchSize)]
+            pool = pool[np.argsort(self.lengths[pool], kind="stable")]  # Shortest to longest
+            for first in range(0, len(pool), self.batchSize):
+                batches.append(pool[first:first + self.batchSize].tolist())
 
-        if self.shuffle:
-            rng.shuffle(batches)
+        if (self.shuffle):
+            randomGenerator.shuffle(batches)
 
-        yield from batches
+        for batch in batches:
+            yield batch
 
 
 
@@ -408,9 +466,9 @@ def makeLoader(split, padded, batchSize, dataDir, numWorkers):
         numWorkers: DataLoader worker processes
     """
     dataset = LevelDataset(ensureCache(Path(dataDir), split, padded))
-    shuffle = split == "train"
+    shuffle = (split == "train")
 
-    if padded:
+    if (padded):
         return DataLoader(dataset, batch_size=batchSize, shuffle=shuffle, collate_fn=collate, num_workers=numWorkers)
 
     sampler = BucketBatchSampler(dataset.overworldWidths, batchSize, shuffle)

@@ -1,5 +1,6 @@
 """
 Build a train/val/test Parquet subset of the Mario Maker 2 level dataset
+    - First step of the data pipeline (build_subset.py, then encoding.py and networks/data_loader.py at training time)
     - Splits come from hashing each level's data_id (deterministic, same level always lands in the same split)
     - Rows are filtered on attempts before the seeded stream shuffle and the --max-levels cutoff (saved subset is a random sample)
     - clear_rate is stored as clears / attempts (0 to 1), not the dataset's percent column
@@ -16,7 +17,11 @@ Build a train/val/test Parquet subset of the Mario Maker 2 level dataset
         })
 """
 
+# ---------------------------------
 # Imports
+# ---------------------------------
+
+# Libraries
 import argparse
 import hashlib
 import json
@@ -25,6 +30,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 from datasets import load_dataset
+
+# Project
 from level import Level
 from .encoding import parse
 
@@ -40,6 +47,26 @@ KEEP_COLUMNS = ["data_id", "clear_rate", "attempts", "clears", "gamestyle", "lev
 OUTPUT_DIR = Path(__file__).resolve().parent / "mm2_subset"  # Default --out-dir
 SPLITS = ("train", "val", "test")
 PROGRESS_EVERY = 10_000  # Rows between progress prints
+
+
+
+
+# ---------------------------------
+# hasUsableCounts
+# ---------------------------------
+
+def hasUsableCounts(row, minAttempts):
+    """
+    True if a row has enough attempts for a stable clear rate and every field the subset needs
+
+    Args:
+        row: Dataset row
+        minAttempts: Fewest attempts a level can have
+    """
+    if (row["attempts"] is None or row["attempts"] < minAttempts):
+        return False
+
+    return (row["clears"] is not None and row["level_data"] is not None)
 
 
 
@@ -76,9 +103,9 @@ def assignSplit(dataId, seed, trainFraction, valFraction):
     """
     digest = hashlib.md5(f"{seed}-{dataId}".encode()).hexdigest()
     uniform = int(digest[:8], 16) / 0xFFFFFFFF  # Uniform in [0, 1]
-    if uniform < trainFraction:
+    if (uniform < trainFraction):
         return "train"
-    if uniform < trainFraction + valFraction:
+    if (uniform < trainFraction + valFraction):
         return "val"
 
     return "test"
@@ -87,42 +114,30 @@ def assignSplit(dataId, seed, trainFraction, valFraction):
 
 
 # ---------------------------------
-# SplitWriter
+# writeRows
 # ---------------------------------
 
-class SplitWriter:
-    """Buffers rows and appends them to a Parquet file in chunks"""
+def writeRows(parquetWriter, rows, path):
+    """
+    Append buffered rows to a split's Parquet file
 
-    def __init__(self, path, chunkSize):
-        self.path = path
-        self.chunkSize = chunkSize
-        self.buffer = []
-        self.writer = None
-        self.count = 0
+    Args:
+        parquetWriter: The split's open pq.ParquetWriter, or None before its first write
+        rows: Buffered rows (list of dicts)
+        path: The split's Parquet file
 
-    def add(self, row):
-        """Buffer one row, flushing to disk once the chunk is full"""
-        self.buffer.append(row)
-        self.count += 1
-        if len(self.buffer) >= self.chunkSize:
-            self.flush()
+    Returns:
+        The split's writer (opened on the first write, since the first rows fix the file's schema)
+    """
+    if (len(rows) == 0):
+        return parquetWriter
 
-    def flush(self):
-        """Write the buffered rows (the first flush fixes the file's schema)"""
-        if not self.buffer:
-            return
+    table = pa.Table.from_pylist(rows)
+    if (parquetWriter is None):
+        parquetWriter = pq.ParquetWriter(path, table.schema)
+    parquetWriter.write_table(table)
 
-        table = pa.Table.from_pylist(self.buffer)
-        if self.writer is None:
-            self.writer = pq.ParquetWriter(self.path, table.schema)
-        self.writer.write_table(table)
-        self.buffer = []
-
-    def close(self):
-        """Flush what's left and close the file"""
-        self.flush()
-        if self.writer is not None:
-            self.writer.close()
+    return parquetWriter
 
 
 
@@ -154,7 +169,8 @@ def main():
     parser.add_argument("--chunk-size", type=int, default=2_000, help="Rows buffered in memory before writing to disk")
     args = parser.parse_args()
 
-    if not 0 < args.train_frac + args.val_frac < 1:
+    trainAndVal = args.train_frac + args.val_frac
+    if (trainAndVal <= 0 or trainAndVal >= 1):
         raise ValueError("train-frac + val-frac must be between 0 and 1")
 
     os.makedirs(args.out_dir, exist_ok=True)
@@ -163,38 +179,57 @@ def main():
     dataset = load_dataset(DATASET, split="train", streaming=True)
 
     # Filtering before the shuffle (the buffer then holds only qualifying rows, not the ~96% that get dropped)
-    dataset = dataset.filter(
-        lambda row: row["attempts"] is not None and row["attempts"] >= minAttempts
-        and row["clears"] is not None and row["level_data"] is not None
-    )
+    dataset = dataset.filter(hasUsableCounts, fn_kwargs={"minAttempts": minAttempts})
 
     # Shuffling before the max-levels cutoff (the kept levels are a random sample, not the first ones)
     # Streaming shuffle is approximate (samples from a buffer and shuffles shard order)
     dataset = dataset.shuffle(seed=args.seed, buffer_size=args.shuffle_buffer)
 
-    writers = {name: SplitWriter(os.path.join(args.out_dir, f"{name}.parquet"), args.chunk_size) for name in SPLITS}
+    # Per-split output file, row buffer, writer (opened on the first write), and row count
+    paths = {}
+    buffers = {}
+    parquetWriters = {}
+    counts = {}
+    for name in SPLITS:
+        paths[name] = os.path.join(args.out_dir, f"{name}.parquet")
+        buffers[name] = []
+        parquetWriters[name] = None
+        counts[name] = 0
 
-    kept = dropped = 0
+    kept = 0
+    dropped = 0
     try:
         for row in dataset:
-            if not hasKnownClearCondition(row):
+            if (not hasKnownClearCondition(row)):
                 dropped += 1
                 continue
 
             row["clear_rate"] = row["clears"] / row["attempts"]  # Replacing the dataset's percent column
             split = assignSplit(row["data_id"], args.seed, args.train_frac, args.val_frac)
-            writers[split].add({column: row.get(column) for column in KEEP_COLUMNS})
+
+            keptRow = {}
+            for column in KEEP_COLUMNS:
+                keptRow[column] = row.get(column)
+            buffers[split].append(keptRow)
+            counts[split] += 1
+
+            # Writing a split's rows to disk once its buffer is full
+            if (len(buffers[split]) >= args.chunk_size):
+                parquetWriters[split] = writeRows(parquetWriters[split], buffers[split], paths[split])
+                buffers[split] = []
 
             kept += 1
-            if kept % PROGRESS_EVERY == 0:
+            if (kept % PROGRESS_EVERY == 0):
                 print(f"kept {kept:,}", flush=True)
-            if kept >= args.max_levels:
+            if (kept >= args.max_levels):
                 break
     finally:
-        for writer in writers.values():
-            writer.close()
+        # Writing what's left and closing every file
+        for name in SPLITS:
+            parquetWriters[name] = writeRows(parquetWriters[name], buffers[name], paths[name])
+            if (parquetWriters[name] is not None):
+                parquetWriters[name].close()
 
-    counts = {name: writer.count for name, writer in writers.items()}
     metadata = {
         "dataset": DATASET,
         "kept": kept,
@@ -214,5 +249,5 @@ def main():
     print(f"Saved to: {args.out_dir}/")
 
 
-if __name__ == "__main__":
+if (__name__ == "__main__"):
     main()

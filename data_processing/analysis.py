@@ -1,5 +1,6 @@
 """
 Dataset analysis
+    - Exploration tool for the raw SMM2 dataset (not part of training), used to decide and check the encoding
     - inventory: every level element that appears (all 133 object IDs, unseen ones included), plus position and area checks
     - characteristics: one row per level of top-level (non-grid) characteristics and the clear-rate target
     - objects, view: single-level inspection (raw objects, ASCII map of the SOLID channel)

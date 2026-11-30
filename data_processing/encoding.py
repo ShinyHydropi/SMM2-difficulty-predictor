@@ -1,17 +1,25 @@
 """
 Level encoding
-    - Maps every element stored in SMM2 level_data to gameplay channels (SOLID, HAZARD, ...)
+    - Turns one parsed SMM2 level into the network inputs (one grid per area, plus the scalar vectors)
+    - Maps every element stored in level_data to gameplay channels (SOLID, HAZARD, ...)
     - Paints those channels into the multi-hot (channels, height, width) grid of each area
     - Packs the scalar fields (theme, liquid, clear condition, ...) into one-hot vectors
+    - Called by networks/data_loader.py when it builds its cache (and by data_processing/analysis.py for checks)
     - Reasoning per object ID lives in the CSE 330 Final Project doc (Level Object Categories tab)
 """
 
+# ---------------------------------
 # Imports
+# ---------------------------------
+
+# Libraries
 from enum import IntEnum
 from io import BytesIO
 import zlib
 import torch
 from kaitaistruct import KaitaiStream
+
+# Level file parser (level.py in the repo root)
 from level import Level
 
 
@@ -39,8 +47,8 @@ NO_CHILD = -1  # Value of cid when nothing is inside the object
 # Grid geometry
 # ---------------------------------
 
-NUM_CH = 12  # Number of channels
-NUM_OBJS = 133  # Size of the ObjId enum (IDs 0 to 132)
+NUM_CHANNELS = 12
+NUM_OBJECT_IDS = 133  # Size of the ObjId enum (IDs 0 to 132)
 TILE = 160  # Raw object units per tile
 RAW_OFFSET = 80  # Raw position of a tile center (tile index = (raw - 80) // 160, 0-indexed)
 BOUNDARY_UNITS_PER_TILE = 16  # Boundary fields count 1/16 tiles (per Toost)
@@ -48,7 +56,11 @@ START_AREA_WIDTH = 7  # Start area is always the 7 leftmost columns
 PADDED_HEIGHT = 168  # Tallest area (vertical), padded CNN only
 PADDED_WIDTH = 240  # Widest area (horizontal), padded CNN only
 
-PIPE, CLEAR_PIPE, CLAW, ICICLE = 9, 93, 105, 118  # Object IDs with their own footprint rules
+# Object IDs with their own footprint rules
+PIPE = 9
+CLEAR_PIPE = 93
+CLAW = 105
+ICICLE = 118
 LEFT_ANCHORED = {14, 16, 17, 53, 71, 94, 110}  # X is the leftmost tile, Y the bottom row
 SLOPES = {87, 88}
 SKIP_IN_OBJECTS = {CLEAR_PIPE, ICICLE}  # Taken from the clear_pipes and icicles arrays instead
@@ -214,16 +226,6 @@ ICICLE_CHANNELS = {
 
 
 # ---------------------------------
-# UnknownObjectError
-# ---------------------------------
-
-class UnknownObjectError(ValueError):
-    """Raised when a level contains an object ID missing from level.py's ObjId enum"""
-
-
-
-
-# ---------------------------------
 # buildObjectChannels
 # ---------------------------------
 
@@ -237,17 +239,28 @@ def buildObjectChannels():
     Raises:
         ValueError: If an ObjId sits in none of GROUPS, NEUTRAL, or UNIDENTIFIED (catching enum additions)
     """
-    lookup = {objId: set() for objId in NEUTRAL + UNIDENTIFIED}
+    lookup = {}
+    for objectId in NEUTRAL + UNIDENTIFIED:
+        lookup[objectId] = set()
 
-    for channel, objIds in GROUPS.items():
-        for objId in objIds:
-            lookup.setdefault(objId, set()).add(channel)
+    for channel, objectIds in GROUPS.items():
+        for objectId in objectIds:
+            if (objectId not in lookup):
+                lookup[objectId] = set()
+            lookup[objectId].add(channel)
 
-    missing = [objId.name for objId in ObjId if objId not in lookup]
-    if missing:
+    missing = []
+    for objectId in ObjId:
+        if (objectId not in lookup):
+            missing.append(objectId.name)
+    if (len(missing) > 0):
         raise ValueError(f"Object IDs with no group: {missing}")
 
-    return {objId: frozenset(channels) for objId, channels in lookup.items()}
+    objectChannels = {}
+    for objectId, channels in lookup.items():
+        objectChannels[objectId] = frozenset(channels)
+
+    return objectChannels
 
 
 OBJECT_CHANNELS = buildObjectChannels()
@@ -259,12 +272,12 @@ OBJECT_CHANNELS = buildObjectChannels()
 # channelsFor
 # ---------------------------------
 
-def channelsFor(obj, gamestyle, theme, night):
+def channelsFor(levelObject, gamestyle, theme, night):
     """
     Channels a parsed object contributes to every cell it covers
 
     Args:
-        obj: A Level.Obj from one area's sliced objects
+        levelObject: A Level.Obj from one area's sliced objects
         gamestyle: level.gamestyle
         theme: The area's theme (areaMap.theme)
         night: True if the area is in night mode
@@ -272,13 +285,13 @@ def channelsFor(obj, gamestyle, theme, night):
     Returns:
         Frozenset of Channel (the object's own, its contents', and AIRBORNE if winged or parachuting)
     """
-    channels = set(elementChannels(obj.id, obj.flag, gamestyle, theme, night))
+    channels = set(elementChannels(levelObject.id, levelObject.flag, gamestyle, theme, night))
 
     # Adding the contents where the container sits (mushroom in a ? Block, Goombas out of a pipe)
-    if obj.cid != NO_CHILD:
-        channels |= elementChannels(obj.cid, obj.cflag, gamestyle, theme, night)
+    if (levelObject.cid != NO_CHILD):
+        channels.update(elementChannels(levelObject.cid, levelObject.cflag, gamestyle, theme, night))
 
-    if (obj.flag | obj.cflag) & (WINGS_BIT | PARACHUTE_BIT):
+    if ((levelObject.flag | levelObject.cflag) & (WINGS_BIT | PARACHUTE_BIT)):
         channels.add(Channel.AIRBORNE)
 
     return frozenset(channels)
@@ -295,7 +308,7 @@ def elementChannels(rawId, flag, gamestyle, theme, night):
     Channels for one object ID in its context, before contents and modifiers
 
     Args:
-        rawId: An ObjId member or a raw int (kaitai returns an int for values outside the enum)
+        rawId: An ObjId member or a raw int (Kaitai returns an int for values outside the enum)
         flag: The object's flag (or the container's cflag when rawId is a cid)
         gamestyle: level.gamestyle
         theme: The area's theme
@@ -305,21 +318,21 @@ def elementChannels(rawId, flag, gamestyle, theme, night):
         Frozenset of Channel
 
     Raises:
-        UnknownObjectError: If rawId isn't a known ObjId
+        ValueError: If rawId isn't a known ObjId
     """
     try:
-        objId = ObjId(rawId)
+        objectId = ObjId(rawId)
     except ValueError:
-        raise UnknownObjectError(f"Unknown object ID {rawId}") from None
+        raise ValueError(f"Unknown object ID {rawId}")
 
-    if objId == ObjId.one_up and theme == Theme.overworld and night:
+    if (objectId == ObjId.one_up and theme == Theme.overworld and night):
         return ROTTEN_MUSHROOM_CHANNELS
-    if objId == ObjId.shoe_goomba and gamestyle in YOSHI_STYLES:
+    if (objectId == ObjId.shoe_goomba and gamestyle in YOSHI_STYLES):
         return YOSHI_CHANNELS
-    if flag & ALT_FORM_BIT and objId in ALT_FORM_CHANNELS:
-        return ALT_FORM_CHANNELS[objId]
+    if ((flag & ALT_FORM_BIT) and objectId in ALT_FORM_CHANNELS):
+        return ALT_FORM_CHANNELS[objectId]
 
-    return OBJECT_CHANNELS[objId]
+    return OBJECT_CHANNELS[objectId]
 
 
 
@@ -352,7 +365,10 @@ def toInt(value):
     Args:
         value: Kaitai enum member or int
     """
-    return int(getattr(value, "value", value))
+    if (hasattr(value, "value")):  # Enum member
+        return int(value.value)
+
+    return int(value)
 
 
 
@@ -374,11 +390,11 @@ def pipeCells(col, row, length, direction):
     Returns:
         Inclusive (colStart, colEnd, rowStart, rowEnd)
     """
-    if direction == "U":
+    if (direction == "U"):
         return col, col + 1, row, row + length - 1
-    if direction == "D":
+    if (direction == "D"):
         return col - 1, col, row - length + 1, row
-    if direction == "R":
+    if (direction == "R"):
         return col, col + length - 1, row - 1, row
 
     return col - length + 1, col, row, row + 1  # Left
@@ -402,10 +418,15 @@ def fillRectangle(grid, channels, colStart, colEnd, rowStart, rowEnd):
         rowStart: First row (row 0 is the bottom of the map)
         rowEnd: Last row
     """
-    height, width = grid.shape[1], grid.shape[2]
-    colStart, colEnd = max(colStart, 0), min(colEnd, width - 1)
-    rowStart, rowEnd = max(rowStart, 0), min(rowEnd, height - 1)
-    if colStart > colEnd or rowStart > rowEnd:
+    height = grid.shape[1]
+    width = grid.shape[2]
+
+    # Clipping to the grid
+    colStart = max(colStart, 0)
+    colEnd = min(colEnd, width - 1)
+    rowStart = max(rowStart, 0)
+    rowEnd = min(rowEnd, height - 1)
+    if (colStart > colEnd or rowStart > rowEnd):
         return
 
     for channel in channels:
@@ -447,14 +468,14 @@ def paintLiquid(grid, areaMap):
     """
     liquid = grid[Channel.LIQUID]  # View, writes go through to grid
 
-    if areaMap.theme in LIQUID_THEMES:
-        if areaMap.liquid_mode == LiquidMode.rising_and_falling:
+    if (areaMap.theme in LIQUID_THEMES):
+        if (areaMap.liquid_mode == LiquidMode.rising_and_falling):
             liquid[0:areaMap.liquid_start_height, :] = 0.5
             liquid[0:areaMap.liquid_end_height, :] += 0.5  # 1 below both heights, 0.5 between them
         else:
             liquid[0:areaMap.liquid_end_height, :] = 1
 
-    if areaMap.theme == Theme.underwater:
+    if (areaMap.theme == Theme.underwater):
         liquid[:, :] = 1  # Every tile is water
 
 
@@ -464,13 +485,12 @@ def paintLiquid(grid, areaMap):
 # paintInBounds
 # ---------------------------------
 
-def paintInBounds(grid, areaMap):
+def paintInBounds(grid):
     """
     Paint IN_BOUNDS on every tile of the area (padding, added later, stays 0)
 
     Args:
         grid: The area's canvas from mapToTensor (no padding yet), edited in place
-        areaMap: level.overworld or level.subworld
     """
     grid[Channel.IN_BOUNDS] = 1
 
@@ -495,7 +515,7 @@ def paintTerrain(grid, level, areaMap, area, includeImplicitGround):
     for tile in areaMap.ground[:areaMap.ground_count]:
         fillRectangle(grid, GROUND_TILE_CHANNELS, tile.x, tile.x, tile.y, tile.y)  # Already 0-indexed tile coordinates
 
-    if includeImplicitGround and area == "overworld":
+    if (includeImplicitGround and area == "overworld"):
         # Start and goal ground come from the header, not the ground array (as Toost does)
         goalStart = int((level.goal_x - 5) / 10 + 0.5)
         goalEnd = int((level.goal_x - 5) / 10 + 9)
@@ -520,7 +540,8 @@ def paintClearPipes(grid, areaMap):
     for pipe in areaMap.clear_pipes[:areaMap.clear_pipe_count]:
         for node in pipe.nodes[:pipe.node_count]:
             direction = CLEAR_PIPE_DIRECTIONS[toInt(node.direction)]
-            fillRectangle(grid, CLEAR_PIPE_CHANNELS, *pipeCells(node.x, node.y, node.height, direction))
+            colStart, colEnd, rowStart, rowEnd = pipeCells(node.x, node.y, node.height, direction)
+            fillRectangle(grid, CLEAR_PIPE_CHANNELS, colStart, colEnd, rowStart, rowEnd)
 
 
 
@@ -569,45 +590,52 @@ def mapToTensor (
     Returns:
         Tensor indexed [channel, y, x], row 0 = the area's bottom boundary (flip dim 1 for image orientation)
     """
-    areaMap = getattr(level, area)  # level.overworld or level.subworld
+    areaMap = getattr(level, area)  # Either level.overworld or level.subworld
 
     # Painting happens on a canvas from tile (0, 0) to the top-right boundary, in the file's own coordinates
     top = areaMap.boundary_top // BOUNDARY_UNITS_PER_TILE
     right = areaMap.boundary_right // BOUNDARY_UNITS_PER_TILE
-    grid = torch.zeros((NUM_CH, top, right), dtype=dtype)
+    grid = torch.zeros((NUM_CHANNELS, top, right), dtype=dtype)
 
     paintLiquid(grid, areaMap)
-    paintInBounds(grid, areaMap)
+    paintInBounds(grid)
     paintTerrain(grid, level, areaMap, area, includeImplicitGround)
 
-    night = areaMap.unk_flag == 1  # Night mode, same test as levelToInput
+    night = (areaMap.unk_flag == 1)
 
-    for obj in areaMap.objects[:areaMap.object_count]:
-        objectId = toInt(obj.id)
-        if not 0 <= objectId < NUM_OBJS or objectId in SKIP_IN_OBJECTS:
+    for levelObject in areaMap.objects[:areaMap.object_count]:
+        objectId = toInt(levelObject.id)
+        if (objectId < 0 or objectId >= NUM_OBJECT_IDS or objectId in SKIP_IN_OBJECTS):
             continue
 
-        objWidth, objHeight = max(obj.width, 1), max(obj.height, 1)
-        channels = channelsFor(obj, level.gamestyle, areaMap.theme, night)  # Own, contents, overrides, AIRBORNE
-        anchorCol, anchorRow = (obj.x - RAW_OFFSET) // TILE, (obj.y - RAW_OFFSET) // TILE
+        objectWidth = max(levelObject.width, 1)
+        objectHeight = max(levelObject.height, 1)
+        channels = channelsFor(levelObject, level.gamestyle, areaMap.theme, night)  # Own, contents, overrides, AIRBORNE
+        anchorCol = (levelObject.x - RAW_OFFSET) // TILE
+        anchorRow = (levelObject.y - RAW_OFFSET) // TILE
 
-        if objectId == PIPE:
-            direction = OBJECT_PIPE_DIRECTIONS.get(obj.flag & PIPE_FLAG_MASK)
-            if direction is None:
+        if (objectId == PIPE):
+            direction = OBJECT_PIPE_DIRECTIONS.get(levelObject.flag & PIPE_FLAG_MASK)
+            if (direction is None):
                 continue
-            fillRectangle(grid, channels, *pipeCells(anchorCol, anchorRow, objHeight, direction))
-        elif objectId == CLAW:  # 3 wide, 5 tall, hanging down from Y
+            colStart, colEnd, rowStart, rowEnd = pipeCells(anchorCol, anchorRow, objectHeight, direction)
+            fillRectangle(grid, channels, colStart, colEnd, rowStart, rowEnd)
+        elif (objectId == CLAW):  # 3 wide, 5 tall, hanging down from Y
             fillRectangle(grid, channels, anchorCol - 1, anchorCol + 1, anchorRow - 4, anchorRow)
-        elif objectId in SLOPES:  # Surface diagonal only, one cell per column
-            ascending = ((obj.flag >> SLOPE_FALLING_BIT) & 1) == 0
-            for offset in range(objWidth):
-                row = anchorRow + ((offset if ascending else objWidth - 1 - offset) * objHeight) // objWidth
+        elif (objectId in SLOPES):  # Surface diagonal only, one cell per column
+            ascending = (((levelObject.flag >> SLOPE_FALLING_BIT) & 1) == 0)
+            for offset in range(objectWidth):
+                if (ascending):
+                    step = offset
+                else:
+                    step = objectWidth - 1 - offset
+                row = anchorRow + (step * objectHeight) // objectWidth
                 fillRectangle(grid, channels, anchorCol + offset, anchorCol + offset, row, row)
-        elif objectId in LEFT_ANCHORED:
-            fillRectangle(grid, channels, anchorCol, anchorCol + objWidth - 1, anchorRow, anchorRow + objHeight - 1)
+        elif (objectId in LEFT_ANCHORED):
+            fillRectangle(grid, channels, anchorCol, anchorCol + objectWidth - 1, anchorRow, anchorRow + objectHeight - 1)
         else:  # X is the horizontal center, Y the bottom row
-            colStart = (obj.x - RAW_OFFSET * objWidth) // TILE
-            fillRectangle(grid, channels, colStart, colStart + objWidth - 1, anchorRow, anchorRow + objHeight - 1)
+            colStart = (levelObject.x - RAW_OFFSET * objectWidth) // TILE
+            fillRectangle(grid, channels, colStart, colStart + objectWidth - 1, anchorRow, anchorRow + objectHeight - 1)
 
     paintClearPipes(grid, areaMap)
     paintIcicles(grid, areaMap)
@@ -616,7 +644,12 @@ def mapToTensor (
     bottom = areaMap.boundary_bottom // BOUNDARY_UNITS_PER_TILE
     left = areaMap.boundary_left // BOUNDARY_UNITS_PER_TILE
     ownHeight, ownWidth = areaSize(areaMap)
-    output = torch.zeros((NUM_CH, height or ownHeight, width or ownWidth), dtype=dtype)
+    if (height is None):
+        height = ownHeight
+    if (width is None):
+        width = ownWidth
+
+    output = torch.zeros((NUM_CHANNELS, height, width), dtype=dtype)
     output[:, :ownHeight, :ownWidth] = grid[:, bottom:top, left:right]
 
     return output
@@ -654,7 +687,10 @@ def nightFlag(areaMap):
     Args:
         areaMap: level.overworld or level.subworld
     """
-    return torch.tensor([1 if areaMap.unk_flag == 1 else 0])
+    if (areaMap.unk_flag == 1):
+        return torch.tensor([1])
+
+    return torch.tensor([0])
 
 
 
@@ -692,12 +728,12 @@ def areaScalars(areaMap, area):
     Returns:
         Dict of theme, night, liquid, and autoscroll tensors (ex. overworldTheme, subworldLiquid)
     """
-    return {
-        f"{area}Theme": oneHot(10, areaMap.theme),
-        f"{area}Night": nightFlag(areaMap),
-        f"{area}Liquid": liquidVector(areaMap),
-        f"{area}Autoscroll": oneHot(5, areaMap.autoscroll_type)
-    }
+    scalars = {}
+    scalars[f"{area}Theme"] = oneHot(10, areaMap.theme)
+    scalars[f"{area}Night"] = nightFlag(areaMap)
+    scalars[f"{area}Liquid"] = liquidVector(areaMap)
+    scalars[f"{area}Autoscroll"] = oneHot(5, areaMap.autoscroll_type)
+    return scalars
 
 
 
@@ -733,7 +769,10 @@ def hasContent(areaMap):
     Args:
         areaMap: level.overworld, level.subworld, or None
     """
-    return areaMap is not None and areaMap.object_count + areaMap.ground_count + areaMap.track_count > 0
+    if (areaMap is None):
+        return False
+
+    return (areaMap.object_count + areaMap.ground_count + areaMap.track_count > 0)
 
 
 
@@ -742,7 +781,7 @@ def hasContent(areaMap):
 # levelToInput
 # ---------------------------------
 
-def levelToInput(level: Level, pad: bool = False):
+def levelToInput(level, pad=False):
     """
     Encode a parsed level into the network inputs
 
@@ -757,8 +796,9 @@ def levelToInput(level: Level, pad: bool = False):
             - overworldTheme, overworldNight, overworldLiquid, overworldAutoscroll: Per-area scalars (subworld ones are None when it's unused)
             - clearCondition, gamestyle, timer, autoscrollSpeed: Per-level scalars
     """
-    gridHeight, gridWidth = None, None
-    if pad:
+    gridHeight = None
+    gridWidth = None
+    if (pad):
         gridHeight = PADDED_HEIGHT
         gridWidth = PADDED_WIDTH
 
@@ -773,8 +813,8 @@ def levelToInput(level: Level, pad: bool = False):
     for key in ("subworldHorizontal", "subworldVertical", "subworldTheme", "subworldNight", "subworldLiquid", "subworldAutoscroll"):
         output[key] = None
 
-    if hasContent(level.subworld):  # An unused subworld stays None (all zeros in the loader)
-        if level.subworld.orientation == Orientation.horizontal:
+    if (hasContent(level.subworld)):  # An unused subworld stays None (all zeros in the loader)
+        if (level.subworld.orientation == Orientation.horizontal):
             output["subworldHorizontal"] = mapToTensor(level, "subworld", width=gridWidth)
         else:
             output["subworldVertical"] = mapToTensor(level, "subworld", height=gridHeight)
