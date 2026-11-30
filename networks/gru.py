@@ -115,6 +115,7 @@ if __name__ == "__main__":
         level_net = LevelGRU().to(device=device)
 
         train_network(level_net, train, valid, device, epochs = epochs, lr = lr)
+        level_net.load_state_dict(torch.load(f"{level_net.name()}_{epochs}_{lr}.pt"))  # Epoch with the lowest validation loss
 
         losses, r2 = evaluate_model(level_net, test, device)
         print(f"Mean testing loss: {np.mean(losses)}, Test R^2: {r2}")
