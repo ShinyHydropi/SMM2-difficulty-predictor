@@ -1,6 +1,6 @@
 ![Super Mario Maker 2 banner](supermariomaker.avif)
 
-# Super Mario Maker 2 Clear Rate Predictor
+# [Super Mario Maker 2 Clear Rate Predictor](https://github.com/ShinyHydropi/SMM2-difficulty-predictor/tree/main)
 
 CSE 330 final project. Four networks predict a Super Mario Maker 2 level's clear rate (clears divided by attempts) from its level file. The source is the [TheGreatRambler/mm2_level dataset](https://huggingface.co/datasets/TheGreatRambler/mm2_level). The models share the same encoded train, validation, and test splits.
 
