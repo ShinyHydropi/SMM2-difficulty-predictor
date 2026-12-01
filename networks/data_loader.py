@@ -7,7 +7,7 @@ Network data loaders
     - Padded CNN gets every area padded to the max size, the other three get each level at its own size
     - Raw batches are zero-padded to the longest level in the batch (each level's true size is in its scalars)
     - Label is clears / attempts (0 to 1)
-    - Levels the encoder can't handle (unknown clear condition) are skipped and counted
+    - Levels the encoder can't handle are skipped and counted (about 8%, whose clear condition level.py misreads as a signed int)
     - Run from the repo root so data_processing and level.py import (python -m networks.<network>)
 
 Each batch is a dict
@@ -156,7 +156,7 @@ def encodeRowOrSkip(row, padded):
     """Encode one row in a worker, preserving the cache builder's skip behavior."""
     try:
         return encodeRow(row, padded)
-    except ValueError:  # Unknown clear condition or object ID
+    except ValueError:  # Misread clear condition or unknown object ID
         return None
 
 
