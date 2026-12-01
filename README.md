@@ -21,6 +21,8 @@ The CNN Pooling validation score and best epoch come from [its saved results](re
 
 Use Python 3.11 or newer (Python 3.12 is recommended). The LSTM uses `contextlib.chdir`, which requires Python 3.11. Run all commands from the repository root.
 
+### Windows PowerShell
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -28,7 +30,27 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-On macOS or Linux, activate with `source .venv/bin/activate`. `requirements.txt` includes the packages imported by all four models, shared data loading and training code, and dataset preparation (`torch`, `numpy`, `pyarrow`, `kaitaistruct`, `matplotlib`, `tqdm`, and `datasets`, plus its dependencies). It selects the CUDA 13.0 PyTorch wheel on Windows/Linux and the native PyTorch wheel on macOS. The models select CPU when CUDA is unavailable; the LSTM can also select Apple's MPS device. `requirements-lstm.txt` is a smaller, separately validated LSTM environment; it does not include the dataset download package.
+### Windows Git Bash
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+### macOS and Linux
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+Check `python --version` after activation to confirm it is 3.11 or newer. If the system's default Python is older, create the environment with an installed newer interpreter (for example, `python3.12 -m venv .venv`).
+
+`requirements.txt` includes the packages imported by all four models, shared data loading and training code, and dataset preparation (`torch`, `numpy`, `pyarrow`, `kaitaistruct`, `matplotlib`, `tqdm`, and `datasets`, plus its dependencies). It selects the CUDA 13.0 PyTorch wheel on Windows/Linux and the native PyTorch wheel on macOS. The models select CPU when CUDA is unavailable; the LSTM can also select Apple's MPS device. `requirements-lstm.txt` is a smaller, separately validated LSTM environment; it does not include the dataset download package.
 
 ## Data and first-run behavior
 
