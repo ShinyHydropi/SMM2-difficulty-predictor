@@ -4,7 +4,7 @@ Build a train/val/test Parquet subset of the Mario Maker 2 level dataset
     - Splits come from hashing each level's data_id (deterministic, same level always lands in the same split)
     - Rows are filtered on attempts before the seeded stream shuffle and the --max-levels cutoff (saved subset is a random sample)
     - clear_rate is stored as clears / attempts (0 to 1), not the dataset's percent column
-    - Levels with a clear condition the encoder doesn't know are dropped (about 8% of levels, encoding.levelToInput can't read them)
+    - Levels whose clear condition level.py misreads are dropped (about 8% of levels, see hasKnownClearCondition)
     - Edit KEEP_COLUMNS to keep other fields
     - Run it from the repo root with:
         python -m data_processing.build_subset --max-levels 100000 --min-attempts 500
@@ -77,7 +77,10 @@ def hasUsableCounts(row, minAttempts):
 
 def hasKnownClearCondition(row):
     """
-    True if the level's clear condition is one the encoder can one-hot (Kaitai returns a plain int for unknown ones)
+    True if level.py reads the level's clear condition as one of the 94 known ones
+
+    level.py reads the ID as a signed int but the known IDs are unsigned, so any ID above 2,147,483,647 comes back as a plain negative int
+    Every dropped level has a known clear condition once its ID is read as unsigned (about 8% of levels)
 
     Args:
         row: Dataset row with level_data
@@ -233,7 +236,7 @@ def main():
     metadata = {
         "dataset": DATASET,
         "kept": kept,
-        "dropped_unknown_clear_condition": dropped,
+        "dropped_misread_clear_condition": dropped,
         "counts": counts,
         "min_attempts": minAttempts,
         "fractions": {"train": args.train_frac, "val": args.val_frac, "test": 1 - args.train_frac - args.val_frac},
@@ -244,7 +247,7 @@ def main():
     with open(os.path.join(args.out_dir, "metadata.json"), "w") as file:
         json.dump(metadata, file, indent=2)
 
-    print(f"\nDone. Kept {kept:,} levels (dropped {dropped:,} with an unknown clear condition).")
+    print(f"\nDone. Kept {kept:,} levels (dropped {dropped:,} with a misread clear condition).")
     print(f"Split sizes: {counts}")
     print(f"Saved to: {args.out_dir}/")
 
