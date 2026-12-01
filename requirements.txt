@@ -39,7 +39,9 @@ tzdata==2026.5
 xxhash==4.0.2
 yarl==1.25.1
 
-# CUDA 13.0 PyTorch wheel for NVIDIA GPUs
+# CUDA 13.0 PyTorch wheel on Windows/Linux; macOS uses its native wheel.
+# Use Python 3.11+ because networks/lstm.py imports contextlib.chdir.
 --extra-index-url https://download.pytorch.org/whl/cu130
 matplotlib==3.10.9
-torch==2.14.1+cu130
+torch==2.14.1+cu130; sys_platform == "win32" or sys_platform == "linux"
+torch==2.14.1; sys_platform == "darwin"
